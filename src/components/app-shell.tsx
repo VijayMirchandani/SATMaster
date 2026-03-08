@@ -1,9 +1,13 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowRight, GraduationCap } from "lucide-react";
+import { ArrowRight, GraduationCap, Loader2, Lock } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AuthControls } from "./auth-controls";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { getSupabaseBrowserClient } from "@/services/supabaseClient";
 
 const navItems = [
   { href: "/", label: "Landing" },
@@ -21,6 +25,49 @@ export function AppShell({
   children: React.ReactNode;
   currentPath?: string;
 }) {
+  const requireAuth = Boolean(currentPath && currentPath !== "/");
+  const supabase = useMemo(() => {
+    try {
+      return getSupabaseBrowserClient();
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const [isAuthLoading, setIsAuthLoading] = useState(requireAuth);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    if (!requireAuth || !supabase) {
+      setIsAuthLoading(false);
+      setIsAuthenticated(!requireAuth);
+      return;
+    }
+
+    let isMounted = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!isMounted) {
+        return;
+      }
+
+      setIsAuthenticated(Boolean(data.session));
+      setIsAuthLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setIsAuthenticated(Boolean(session));
+      setIsAuthLoading(false);
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, [requireAuth, supabase]);
+
   return (
     <div className="relative min-h-screen overflow-hidden bg-[color:var(--background)] text-[color:var(--foreground)]">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(64,164,255,0.22),transparent_28%),radial-gradient(circle_at_80%_20%,rgba(45,212,191,0.16),transparent_24%),linear-gradient(180deg,#050b18_0%,#071223_35%,#030712_100%)]" />
@@ -64,7 +111,33 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1">{children}</main>
+        <main className="flex-1">
+          {requireAuth ? (
+            isAuthLoading ? (
+              <div className="flex min-h-[320px] items-center justify-center">
+                <div className="flex items-center gap-3 text-slate-300">
+                  <Loader2 className="size-5 animate-spin" />
+                  Checking your session...
+                </div>
+              </div>
+            ) : isAuthenticated ? (
+              children
+            ) : (
+              <section className="mx-auto grid max-w-xl gap-4 rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
+                <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-white/10 text-cyan-200">
+                  <Lock className="size-5" />
+                </div>
+                <h1 className="text-2xl font-semibold text-white">Sign in required</h1>
+                <p className="text-slate-300">Please continue with Google to access this page.</p>
+                <div className="mx-auto">
+                  <AuthControls />
+                </div>
+              </section>
+            )
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );
